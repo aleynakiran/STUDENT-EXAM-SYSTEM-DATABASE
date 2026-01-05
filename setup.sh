@@ -32,32 +32,17 @@ else
 fi
 cd ..
 
-# 3. Veritabanı kurulumu
+# 3. SQLite Veritabanı kurulumu
 echo ""
-echo -e "${YELLOW}🗄️  Veritabanı kurulumu${NC}"
-echo "MySQL şifrenizi girin:"
-read -s MYSQL_PASSWORD
-
-echo -e "${YELLOW}Veritabanı oluşturuluyor...${NC}"
-if mysql -u root -p"$MYSQL_PASSWORD" < database.sql 2>/dev/null; then
-    echo -e "${GREEN}✅ Veritabanı başarıyla oluşturuldu${NC}"
+echo -e "${YELLOW}🗄️  SQLite veritabanı kurulumu${NC}"
+cd server
+if npm run init-db; then
+    echo -e "${GREEN}✅ SQLite veritabanı başarıyla oluşturuldu${NC}"
 else
     echo -e "${RED}❌ Veritabanı oluşturulurken hata oluştu${NC}"
-    echo "Lütfen MySQL şifrenizi kontrol edin ve MySQL'in çalıştığından emin olun"
     exit 1
 fi
-
-# 4. server.js'deki şifreyi güncelle
-echo ""
-echo -e "${YELLOW}🔐 server.js dosyasındaki MySQL şifresi güncelleniyor...${NC}"
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    # macOS
-    sed -i '' "s/password: '.*'/password: '$MYSQL_PASSWORD'/" server/server.js
-else
-    # Linux
-    sed -i "s/password: '.*'/password: '$MYSQL_PASSWORD'/" server/server.js
-fi
-echo -e "${GREEN}✅ Şifre güncellendi${NC}"
+cd ..
 
 echo ""
 echo -e "${GREEN}=========================================================="

@@ -1,7 +1,12 @@
 import express from 'express';
-import mysql from 'mysql2/promise';
+import Database from 'better-sqlite3';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 dotenv.config();
 
@@ -12,46 +17,41 @@ const PORT = process.env.PORT || 5002;
 app.use(cors());
 app.use(express.json());
 
-// MySQL Connection Pool
-const pool = mysql.createPool({
-  host: 'localhost',
-  user: 'root',
-  password: 'A.19802002a',
-  database: 'studentexamsystem',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0
-});
+// SQLite Database Connection
+const dbPath = path.join(__dirname, 'studentexamsystem.db');
+const db = new Database(dbPath);
+
+// Enable foreign keys
+db.pragma('foreign_keys = ON');
 
 // Test database connection
-pool.getConnection()
-  .then(connection => {
-    console.log('✅ Connected to MySQL database');
-    connection.release();
-  })
-  .catch(err => {
-    console.error('❌ Database connection error:', err.message);
-  });
+try {
+  db.prepare('SELECT 1').get();
+  console.log('✅ Connected to SQLite database');
+} catch (err) {
+  console.error('❌ Database connection error:', err.message);
+  process.exit(1);
+}
 
 // ==================== API ENDPOINTS ====================
 
 // Dashboard Statistics
-app.get('/api/dashboard/stats', async (req, res) => {
+app.get('/api/dashboard/stats', (req, res) => {
   try {
     // Total Students
-    const [studentsResult] = await pool.execute('SELECT COUNT(*) as total FROM student');
-    const totalStudents = studentsResult[0].total;
+    const studentsResult = db.prepare('SELECT COUNT(*) as total FROM student').get();
+    const totalStudents = studentsResult.total;
 
     // Total Courses
-    const [coursesResult] = await pool.execute('SELECT COUNT(*) as total FROM course');
-    const totalCourses = coursesResult[0].total;
+    const coursesResult = db.prepare('SELECT COUNT(*) as total FROM course').get();
+    const totalCourses = coursesResult.total;
 
     // Average Grade
-    const [gradesResult] = await pool.execute('SELECT AVG(score) as avg FROM grade');
-    const avgGrade = gradesResult[0].avg || 0;
+    const gradesResult = db.prepare('SELECT AVG(score) as avg FROM grade').get();
+    const avgGrade = gradesResult?.avg || 0;
 
     // Recent Activities (last 5 enrollments)
-    const [activities] = await pool.execute(`
+    const activities = db.prepare(`
       SELECT 
         e.enrollment_id,
         s.first_name,
@@ -64,7 +64,7 @@ app.get('/api/dashboard/stats', async (req, res) => {
       JOIN course c ON e.course_id = c.course_id
       ORDER BY e.enrollment_date DESC
       LIMIT 5
-    `);
+    `).all();
 
     res.json({
       totalStudents,
@@ -79,9 +79,9 @@ app.get('/api/dashboard/stats', async (req, res) => {
 });
 
 // Departments
-app.get('/api/departments', async (req, res) => {
+app.get('/api/departments', (req, res) => {
   try {
-    const [rows] = await pool.execute('SELECT * FROM department ORDER BY dept_id');
+    const rows = db.prepare('SELECT * FROM department ORDER BY dept_id').all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching departments:', error);
@@ -90,9 +90,9 @@ app.get('/api/departments', async (req, res) => {
 });
 
 // Classrooms
-app.get('/api/classrooms', async (req, res) => {
+app.get('/api/classrooms', (req, res) => {
   try {
-    const [rows] = await pool.execute('SELECT * FROM classroom ORDER BY classroom_id');
+    const rows = db.prepare('SELECT * FROM classroom ORDER BY classroom_id').all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching classrooms:', error);
@@ -101,9 +101,9 @@ app.get('/api/classrooms', async (req, res) => {
 });
 
 // Students (with department name)
-app.get('/api/students', async (req, res) => {
+app.get('/api/students', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         s.student_id,
         s.first_name,
@@ -116,7 +116,7 @@ app.get('/api/students', async (req, res) => {
       FROM student s
       LEFT JOIN department d ON s.dept_id = d.dept_id
       ORDER BY s.student_id
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching students:', error);
@@ -125,9 +125,9 @@ app.get('/api/students', async (req, res) => {
 });
 
 // Instructors (with department name)
-app.get('/api/instructors', async (req, res) => {
+app.get('/api/instructors', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         i.instructor_id,
         i.first_name,
@@ -140,7 +140,7 @@ app.get('/api/instructors', async (req, res) => {
       FROM instructor i
       LEFT JOIN department d ON i.dept_id = d.dept_id
       ORDER BY i.instructor_id
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching instructors:', error);
@@ -149,9 +149,9 @@ app.get('/api/instructors', async (req, res) => {
 });
 
 // Courses (with instructor and classroom info)
-app.get('/api/courses', async (req, res) => {
+app.get('/api/courses', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         c.course_id,
         c.course_code,
@@ -161,7 +161,7 @@ app.get('/api/courses', async (req, res) => {
         c.instructor_id,
         c.classroom_id,
         d.dept_name,
-        CONCAT(i.first_name, ' ', i.last_name) as instructor_name,
+        (i.first_name || ' ' || i.last_name) as instructor_name,
         cl.room_code,
         cl.building_name,
         cl.capacity
@@ -170,7 +170,7 @@ app.get('/api/courses', async (req, res) => {
       LEFT JOIN instructor i ON c.instructor_id = i.instructor_id
       LEFT JOIN classroom cl ON c.classroom_id = cl.classroom_id
       ORDER BY c.course_id
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching courses:', error);
@@ -179,16 +179,16 @@ app.get('/api/courses', async (req, res) => {
 });
 
 // Enrollments (with student and course info)
-app.get('/api/enrollments', async (req, res) => {
+app.get('/api/enrollments', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         e.enrollment_id,
         e.student_id,
         e.course_id,
         e.semester,
         e.enrollment_date,
-        CONCAT(s.first_name, ' ', s.last_name) as student_name,
+        (s.first_name || ' ' || s.last_name) as student_name,
         s.email as student_email,
         c.course_code,
         c.course_name,
@@ -197,7 +197,7 @@ app.get('/api/enrollments', async (req, res) => {
       LEFT JOIN student s ON e.student_id = s.student_id
       LEFT JOIN course c ON e.course_id = c.course_id
       ORDER BY e.enrollment_date DESC
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching enrollments:', error);
@@ -206,9 +206,9 @@ app.get('/api/enrollments', async (req, res) => {
 });
 
 // Exams (with course info)
-app.get('/api/exams', async (req, res) => {
+app.get('/api/exams', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         e.exam_id,
         e.course_id,
@@ -221,7 +221,7 @@ app.get('/api/exams', async (req, res) => {
       FROM exam e
       LEFT JOIN course c ON e.course_id = c.course_id
       ORDER BY e.exam_date DESC
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching exams:', error);
@@ -230,15 +230,15 @@ app.get('/api/exams', async (req, res) => {
 });
 
 // Grades (with student, exam, and course info)
-app.get('/api/grades', async (req, res) => {
+app.get('/api/grades', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         g.grade_id,
         g.student_id,
         g.exam_id,
         g.score,
-        CONCAT(s.first_name, ' ', s.last_name) as student_name,
+        (s.first_name || ' ' || s.last_name) as student_name,
         s.email as student_email,
         e.exam_type,
         e.exam_date,
@@ -250,7 +250,7 @@ app.get('/api/grades', async (req, res) => {
       LEFT JOIN exam e ON g.exam_id = e.exam_id
       LEFT JOIN course c ON e.course_id = c.course_id
       ORDER BY e.exam_date DESC, g.score DESC
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching grades:', error);
@@ -259,16 +259,16 @@ app.get('/api/grades', async (req, res) => {
 });
 
 // Attendance (with student and course info)
-app.get('/api/attendance', async (req, res) => {
+app.get('/api/attendance', (req, res) => {
   try {
-    const [rows] = await pool.execute(`
+    const rows = db.prepare(`
       SELECT 
         a.attendance_id,
         a.student_id,
         a.course_id,
         a.lecture_date,
         a.status,
-        CONCAT(s.first_name, ' ', s.last_name) as student_name,
+        (s.first_name || ' ' || s.last_name) as student_name,
         s.email as student_email,
         c.course_code,
         c.course_name
@@ -276,7 +276,7 @@ app.get('/api/attendance', async (req, res) => {
       LEFT JOIN student s ON a.student_id = s.student_id
       LEFT JOIN course c ON a.course_id = c.course_id
       ORDER BY a.lecture_date DESC
-    `);
+    `).all();
     res.json(rows);
   } catch (error) {
     console.error('Error fetching attendance:', error);
